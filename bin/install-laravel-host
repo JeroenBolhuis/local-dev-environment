@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+
+set -Eeuo pipefail
+
+usage() {
+    cat <<'USAGE'
+Usage: install-laravel-host <project-key> [dns-label]
+
+Examples:
+  install-laravel-host portfolio
+  install-laravel-host recrateam recrahub
+
+Environment:
+  LOCAL_DEV_PUBLIC_DOMAIN  Public DNS suffix (default: jeroen-bolhuis.nl)
+USAGE
+}
+
+if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
+    usage
+    exit 0
+fi
+
+project_key="${1:-}"
+dns_label="${2:-$project_key}"
+public_domain="${LOCAL_DEV_PUBLIC_DOMAIN:-jeroen-bolhuis.nl}"
+
+[[ "$project_key" =~ ^[a-z0-9][a-z0-9-]*$ ]] || {
+    usage >&2
+    printf '\nInvalid or missing project key: %s\n' "$project_key" >&2
+    exit 1
+}
+[[ "$dns_label" =~ ^[a-z0-9][a-z0-9-]*$ ]] || {
+    printf 'Invalid DNS label: %s\n' "$dns_label" >&2
+    exit 1
+}
+[[ "$public_domain" =~ ^[a-z0-9.-]+$ ]] || {
+    printf 'Invalid public domain: %s\n' "$public_domain" >&2
+    exit 1
+}
+
+machine="$(hostname -s | tr '[:upper:]' '[:lower:]' | sed -E 's|[^a-z0-9]+|-|g; s/^-+//; s/-+$//; s/-+/-/g')"
+local_user="$(id -un)"
+local_group="$(id -gn)"
+php_version="$(php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')"
+php_fpm_dir="/etc/php/${php_version}/fpm"
+php_socket="/run/php/php-t3-local-projects.sock"
+sites_dir="${XDG_DATA_HOME:-$HOME/.local/share}/${project_key}/sites"
+apache_site="${project_key}-local.conf"
+
+[[ -n "$machine" ]] || { printf 'Could not derive a hostname slug.\n' >&2; exit 1; }
+[[ -d "$php_fpm_dir/pool.d" ]] || {
+    printf 'PHP-FPM %s is not installed at %s.\n' "$php_version" "$php_fpm_dir" >&2
+    exit 1
+}
+command -v apache2ctl >/dev/null 2>&1 || { printf 'Apache is not installed.\n' >&2; exit 1; }
+command -v sudo >/dev/null 2>&1 || { printf 'sudo is required.\n' >&2; exit 1; }
+
+mkdir -p "$sites_dir"
+
+temporary_dir="$(mktemp -d)"
+trap 'rm -rf "$temporary_dir"' EXIT
+
+cat > "$temporary_dir/t3-local-projects.conf" <<EOF
+[t3-local-projects]
+user = ${local_user}
+group = ${local_group}
+
+listen = ${php_socket}
+listen.owner = www-data
+listen.group = www-data
+listen.mode = 0660
+
+pm = ondemand
+pm.max_children = 12
+pm.process_idle_timeout = 10s
+pm.max_requests = 500
+
+catch_workers_output = yes
+clear_env = no
+EOF
+
+cat > "$temporary_dir/$apache_site" <<EOF
+<VirtualHost *:80>
+    ServerName main.${dns_label}.localhost
+    ServerAlias *.${dns_label}.localhost
+    ServerAlias *.${dns_label}.${machine}.${public_domain}
+    UseCanonicalName Off
+
+    VirtualDocumentRoot ${sites_dir}/%1/public
+
+    <Directory "${sites_dir}">
+        AllowOverride All
+        Options FollowSymLinks
+        Require all granted
+    </Directory>
+
+    <FilesMatch "\\.php$">
+        SetHandler "proxy:unix:${php_socket}|fcgi://localhost/"
+    </FilesMatch>
+
+    ErrorLog \${APACHE_LOG_DIR}/${project_key}-error.log
+    CustomLog \${APACHE_LOG_DIR}/${project_key}-access.log combined
+</VirtualHost>
+EOF
+
+printf 'Installing shared PHP-FPM pool and %s Apache site. sudo may ask for your password.\n' "$project_key"
+sudo install -o root -g root -m 0644 \
+    "$temporary_dir/t3-local-projects.conf" \
+    "$php_fpm_dir/pool.d/t3-local-projects.conf"
+sudo install -o root -g root -m 0644 \
+    "$temporary_dir/$apache_site" \
+    "/etc/apache2/sites-available/$apache_site"
+
+sudo a2enmod proxy_fcgi rewrite vhost_alias >/dev/null
+sudo a2ensite "$apache_site" >/dev/null
+sudo "php-fpm${php_version}" -t
+sudo apache2ctl configtest
+sudo systemctl restart "php${php_version}-fpm"
+sudo systemctl reload apache2
+
+printf '\nInstalled. Worktrees are served as:\n  http://<branch>.%s.%s.%s\n' \
+    "$dns_label" "$machine" "$public_domain"

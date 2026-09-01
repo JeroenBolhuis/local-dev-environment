@@ -1,0 +1,14 @@
+[Unit]
+Description=Recrateam queue worker for %i
+After=mysql.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/recrateam/sites/%i
+ExecStart=/usr/bin/php artisan queue:work --sleep=1 --tries=1 --timeout=900
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target

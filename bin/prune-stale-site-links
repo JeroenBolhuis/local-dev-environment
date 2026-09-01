@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+
+set -Eeuo pipefail
+
+project_key="${1:-}"
+[[ "$project_key" =~ ^[a-z0-9][a-z0-9-]*$ ]] || {
+    printf 'Usage: prune-stale-site-links <project-key>\n' >&2
+    exit 1
+}
+
+sites_dir="${XDG_DATA_HOME:-$HOME/.local/share}/${project_key}/sites"
+[[ -d "$sites_dir" ]] || exit 0
+
+removed=0
+while IFS= read -r -d '' site_link; do
+    [[ -e "$site_link" ]] && continue
+    unlink "$site_link"
+    ((removed += 1))
+done < <(find "$sites_dir" -mindepth 1 -maxdepth 1 -type l -print0)
+
+printf 'Removed %d stale %s site link(s).\n' "$removed" "$project_key"

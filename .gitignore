@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+*.cnf
+*.sqlite
+*.sqlite-*
+secrets/
+*.log
+.DS_Store

@@ -1,0 +1,6 @@
+[Unit]
+Description=Clean stale Recrateam worktree resources
+
+[Service]
+Type=oneshot
+ExecStart=%h/Documents/Projects/local-dev-environment/projects/recrateam/cleanup-stale-worktrees

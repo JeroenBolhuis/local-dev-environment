@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+
+set -u
+
+sites_dir="${XDG_DATA_HOME:-$HOME/.local/share}/recrateam/sites"
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/recrateam/stale-worktrees"
+mysql_config="${XDG_CONFIG_HOME:-$HOME/.config}/recrateam/mysql.cnf"
+redis_host="127.0.0.1"
+redis_port="6379"
+redis_cache_database="1"
+
+mkdir -p "$state_dir"
+shopt -s nullglob
+
+for site_link in "$sites_dir"/*; do
+    [[ -L "$site_link" ]] || continue
+
+    slug="$(basename "$site_link")"
+    [[ "$slug" == "main" ]] && continue
+    [[ "$slug" =~ ^[a-z0-9][a-z0-9-]*$ ]] || continue
+
+    marker="$state_dir/$slug"
+
+    if [[ -d "$site_link" ]]; then
+        if [[ -e "$marker" ]]; then
+            unlink "$marker"
+            systemctl --user start "recrateam-queue@${slug}.service" 2>/dev/null || true
+        fi
+        continue
+    fi
+
+    systemctl --user stop "recrateam-queue@${slug}.service" 2>/dev/null || true
+
+    if [[ ! -e "$marker" ]]; then
+        touch "$marker"
+        printf 'Marked stale worktree %s; cleanup is scheduled after 30 minutes.\n' "$slug"
+        continue
+    fi
+
+    if [[ -z "$(find "$marker" -mmin +29 -print -quit)" ]]; then
+        continue
+    fi
+
+    database="recrahub_$(printf '%s' "$slug" | tr '-' '_')"
+    redis_prefix="${database}_redis_"
+
+    if [[ -r "$mysql_config" ]]; then
+        mysql --defaults-extra-file="$mysql_config" \
+            -e "DROP DATABASE IF EXISTS \`${database}\`"
+    fi
+
+    redis_keys_removed=0
+    if command -v redis-cli >/dev/null 2>&1 &&
+        redis-cli -h "$redis_host" -p "$redis_port" ping >/dev/null 2>&1; then
+        while IFS= read -r redis_key; do
+            [[ "$redis_key" == "$redis_prefix"* ]] || continue
+            if redis-cli -h "$redis_host" -p "$redis_port" -n "$redis_cache_database" \
+                unlink "$redis_key" >/dev/null; then
+                ((redis_keys_removed += 1))
+            fi
+        done < <(
+            redis-cli -h "$redis_host" -p "$redis_port" -n "$redis_cache_database" --raw \
+                --scan --pattern "${redis_prefix}*"
+        )
+    fi
+
+    systemctl --user disable --now "recrateam-queue@${slug}.service" 2>/dev/null || true
+    unlink "$site_link"
+    unlink "$marker"
+    printf 'Cleaned stale worktree %s, database %s, and %d Redis keys.\n' \
+        "$slug" "$database" "$redis_keys_removed"
+done
