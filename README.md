@@ -5,7 +5,12 @@ Apache virtual hosts, PHP-FPM, and Laravel projects.
 
 Application repositories stay focused on application code. Machine-specific
 worktree provisioning lives here and is selected by each project's local T3
-Code action.
+Code action. The scripts target the author’s local Linux setup and should be
+reviewed and adapted before use on another machine.
+
+Start with [T3 Code actions](#t3-code-actions) and [Apache and PHP-FPM](#apache-and-php-fpm),
+then consult the relevant [project profile](#project-profiles). See
+[SECURITY.md](SECURITY.md) for the secrets boundary.
 
 ## Layout
 
