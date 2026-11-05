@@ -66,6 +66,7 @@ if [[ ! -f .env ]]; then
 fi
 
 set_env APP_ENV local
+set_env APP_TIMEZONE UTC
 set_env APP_DEBUG true
 set_env APP_URL "$app_url"
 set_env DB_CONNECTION mysql
