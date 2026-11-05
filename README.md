@@ -19,6 +19,8 @@ bin/
   install-laravel-host       Install a shared PHP-FPM pool and project vhost
   prune-stale-site-links     Remove broken worktree site symlinks
 projects/
+  bolhuis-studio/setup-worktree.sh
+  bolhuis-studio/provision-mysql.py
   portfolio/setup-worktree.sh
   recrateam/setup-worktree.sh
   recrateam/cleanup-stale-worktrees
@@ -46,6 +48,12 @@ bash "$HOME/Documents/Projects/local-dev-environment/projects/recrateam/setup-wo
 T3 provides `T3CODE_PROJECT_ROOT` and starts the command in the new worktree.
 The setup scripts derive the branch slug, machine hostname, application URL,
 and checkout path at runtime.
+
+Bolhuis Studio:
+
+```bash
+bash "$HOME/Documents/Projects/local-dev-environment/projects/bolhuis-studio/setup-worktree.sh"
+```
 
 ## Apache and PHP-FPM
 
@@ -79,6 +87,36 @@ Each worktree gets:
 
 The application repository's Vite config derives HMR from `APP_URL`. That is
 application-level development behavior and intentionally remains in the app.
+
+### Bolhuis Studio
+
+One-time setup on a development machine:
+
+```bash
+python3 projects/bolhuis-studio/provision-mysql.py
+bash bin/install-laravel-host bolhuis-studio bolhuis-studio
+```
+
+The MySQL provisioning command uses local sudo and stores generated credentials only in `~/.config/bolhuis-studio/mysql.cnf` with mode 0600. Its account is restricted to `bolhuis_studio_` database names. An existing account without a matching private config is preserved rather than reset.
+
+Run the profile from the main application directory to set it up immediately, then configure the T3 action above for future worktrees. Git needs at least one commit before T3 can create an actual worktree; main-checkout provisioning works before that. Each checkout gets:
+
+- a `http://<branch>.bolhuis-studio.<machine>.jeroen-bolhuis.nl` URL;
+- an isolated `bolhuis_studio_<slug>` MySQL database;
+- a separate `<database>_testing` database and private `.env.testing`;
+- a clone of the main local database when provisioning an empty branch database;
+- installed dependencies, built assets, migrations, a storage link, and Apache-readable public files;
+- file-based sessions/cache, synchronous jobs, and logged mail.
+
+The script supports the main checkout, shortens branch slugs to keep MySQL test-worker names below 64 characters, and adds a path hash on slug collisions. It preserves existing app keys and existing database contents. No queue worker or Vite process is needed for normal Apache access.
+
+For Tailscale access, create a DNS-only Cloudflare wildcard pointing at the development PC's Tailscale IPv4 address. Run the DNS helper on the authorized VPS where `/etc/letsencrypt/cloudflare-dns.ini` already exists; credentials stay on that VPS:
+
+```bash
+ssh root@116.203.140.93 'python3 - bolhuis-studio jeroen-pc 100.124.191.82' < bin/configure-tailscale-dns
+```
+
+The helper only creates that exact wildcard, accepts Tailscale IPv4 addresses, and refuses conflicting existing records. It does not enable a Cloudflare proxy or expose MySQL. MySQL remains bound to loopback. Other PCs use Tailscale to reach Apache on port 80.
 
 ### Recrateam
 
