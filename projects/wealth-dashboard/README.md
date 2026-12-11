@@ -46,13 +46,13 @@ deployment. The Docker runtime was installed from Ubuntu packages. A 2 GB swap
 file gives existing apps and dashboard workers room during memory spikes.
 The application containers have memory limits and loopback-only ports.
 
-GitHub Actions deploys `main` over SSH using a dedicated key restricted to
-`deploy-from-github.sh`. The server installs that script as
-`/usr/local/bin/wealth-dashboard-github-deploy` and passes it the separate
-`/opt/wealth-dashboard-ci` checkout and the existing production environment
-file. The checkout uses its own read-only GitHub deploy key. The workflow pins
-the VPS host key and the server deploys the requested commit once it verifies
-that commit is the current tip of `main`.
+GitHub Actions deploys `main` over SSH using a dedicated key restricted to the
+`wealth-dashboard-github-deploy` server launcher. It calls
+[`bin/deploy-github-main`](../../bin/deploy-github-main) with the separate
+`/opt/wealth-dashboard-ci` checkout and the Wealth Dashboard deploy command.
+The checkout uses its own read-only GitHub deploy key. The workflow pins the
+VPS host key and the server verifies the requested commit is the current tip
+of `main` before deploying it with the existing production environment file.
 
 The public hostname is `dashboard.jeroen-bolhuis.nl`. It uses the existing
 invoicer Cloudflare Access application audience; if you create a separate

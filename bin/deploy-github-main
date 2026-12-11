@@ -2,7 +2,9 @@
 set -euo pipefail
 
 checkout=${1:?Pass the dedicated deployment checkout}
-env_file=${2:?Pass the production environment file}
+lock_file=${2:?Pass the deployment lock path}
+shift 2
+[[ $# -gt 0 ]] || { echo "Pass the project deploy command." >&2; exit 2; }
 revision=${SSH_ORIGINAL_COMMAND:-}
 if [[ ! $revision =~ ^[0-9a-f]{40}$ ]]; then
   echo "Expected a Git commit SHA." >&2
@@ -10,7 +12,7 @@ if [[ ! $revision =~ ^[0-9a-f]{40}$ ]]; then
 fi
 
 cd -- "$checkout"
-exec 9>/run/lock/wealth-dashboard-github.lock
+exec 9>"$lock_file"
 flock -w 120 9
 
 if [[ -n $(git status --porcelain) ]]; then
@@ -27,5 +29,5 @@ fi
 
 git merge --ff-only "$revision"
 test "$(git rev-parse HEAD)" = "$revision"
-bin/deploy "$env_file"
+"$@"
 echo "Deployed $revision."
